@@ -1,0 +1,1811 @@
+<!DOCTYPE html>
+<!--
+  RETRO-ARCADE : une borne d'arcade et trois jeux dans un seul fichier.
+
+  PLAN DU FICHIER
+    1. CSS (balise style)          : l'apparence (couleurs, tailles, animations)
+    2. HTML (balise body)          : la structure (borne, écrans, boutons)
+    3. JavaScript (balise script)  : le comportement (menus, touches, jeux)
+
+  PETIT LEXIQUE
+    variable  : une boîte étiquetée qui contient une valeur
+    fonction  : une recette qu'on écrit une fois et qu'on réutilise
+    objet     : une fiche qui regroupe des informations, ex. { x: 5, y: 3 }
+    tableau   : une liste ordonnée ; la première place porte le numéro 0
+    événement : un signal du navigateur, par exemple « une touche est enfoncée »
+-->
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<!-- Cette ligne adapte la page à la largeur des téléphones. -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RETRO-ARCADE</title>
+
+<style>
+/* ==========================================================
+   CSS 1. LES RÉGLAGES GÉNÉRAUX
+   Une variable CSS commence par deux tirets et se lit avec var().
+   Changer une couleur ici la change dans toute la page.
+   ========================================================== */
+:root {
+  --noir: #07040f;
+  --nuit: #1a0d38;
+  --violet: #8f45ff;
+  --bleu: #2f7bff;
+  --cyan: #35e4ff;
+  --rose: #ff2e93;
+  --ivoire: #fff3e0;
+  --lavande: #c9b8f2;
+  --accent: var(--rose); /* couleur du jeu choisi, modifiée par JavaScript */
+
+  /* --u est l'unité de la borne : 1 % de la hauteur de la fenêtre, ou moins
+     si la fenêtre est étroite. Toutes les tailles en dépendent, donc le
+     meuble grandit et rétrécit d'un seul bloc. */
+  --u: min(1vh, calc(100vw / 98));
+}
+
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--noir); color: var(--ivoire); font: bold 17px/1.35 "Courier New", monospace; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ivoire); outline-offset: 3px; }
+
+/* Les textes pixelisés sont des dessins SVG créés par la fonction pixeliser().
+   currentColor signifie « la couleur du texte de l'élément parent ». */
+.pixels { display: inline-block; height: 1em; width: auto; fill: currentColor; vertical-align: middle; }
+
+/* ==========================================================
+   CSS 2. LA SALLE D'ARCADE
+   Une grille de trois colonnes : affiche, borne, affiche.
+   ========================================================== */
+.salle {
+  position: relative;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  justify-items: center;
+  align-items: start;
+  overflow: hidden;
+  background: repeating-linear-gradient(90deg, #0d0720 0 78px, #110a29 78px 80px);
+}
+
+/* ::before ajoute un élément décoratif sans toucher au HTML : la moquette.
+   Son motif est un petit dessin SVG répété. */
+.salle::before {
+  content: "";
+  position: absolute;
+  inset: 82vh 0 0;
+  border-top: 4px solid var(--violet);
+  background: #0c0620 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='90' fill='none' stroke-width='5'%3E%3Cpath d='M8 26q12-22 24 0t24 0' stroke='%23a01f62'/%3E%3Cpath d='M96 14l22 8-16 16z' stroke='%231f8494'/%3E%3Cpath d='M34 56l16 12-16 12' stroke='%235a2ca3'/%3E%3C/svg%3E");
+}
+
+.affiche {
+  position: relative;
+  width: min(270px, 100% - 40px);
+  margin-top: 14vh;
+  padding: 20px;
+  background: #140a2b;
+  border: 3px solid var(--violet);
+  box-shadow: 0 0 34px rgba(143, 69, 255, .5);
+}
+.affiche h2 { font-size: 18px; margin-bottom: 16px; }
+.affiche dd { margin: 4px 0 14px; }
+.records dd { font-size: 24px; color: var(--ivoire); }
+
+kbd {
+  display: inline-block;
+  min-width: 1.8em;
+  margin-right: .25em;
+  padding: .1em .4em;
+  font: inherit;
+  text-align: center;
+  color: var(--noir);
+  background: var(--ivoire);
+  border-radius: 4px;
+  box-shadow: 0 3px 0 var(--violet);
+}
+
+/* ==========================================================
+   CSS 3. LE MEUBLE DE LA BORNE
+   clip-path découpe une forme en reliant des points. Deux formes sont
+   superposées : la colorée dépasse de la sombre et crée le liseré néon.
+   ========================================================== */
+.borne {
+  position: relative;
+  z-index: 1;
+  width: calc(98 * var(--u));
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  filter: drop-shadow(0 0 calc(4 * var(--u)) rgba(143, 69, 255, .5));
+}
+.borne::before, .borne::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(var(--rose), var(--violet) 55%, var(--bleu));
+  clip-path: polygon(3% 0, 97% 0, 97% 14%, 94% 18%, 94% 70%, 100% 77%, 100% 93%, 95% 97%, 95% 100%, 5% 100%, 5% 97%, 0 93%, 0 77%, 6% 70%, 6% 18%, 3% 14%);
+}
+.borne::after { inset: 0 calc(.8 * var(--u)); background: #150b2e; }
+
+/* L'enseigne lumineuse : elle affiche le nom du jeu en cours. */
+.enseigne {
+  width: calc(88 * var(--u));
+  height: calc(12 * var(--u));
+  margin-top: calc(1 * var(--u));
+  display: grid;
+  place-items: center;
+  border: calc(.8 * var(--u)) dotted var(--ivoire);
+  border-width: calc(.8 * var(--u)) 0;
+  background: repeating-conic-gradient(from 0deg at 50% 130%, #3d1688 0 6deg, #2a0f63 6deg 12deg);
+  box-shadow: 0 0 calc(3 * var(--u)) rgba(255, 46, 147, .5);
+}
+.enseigne h1 { font-size: calc(6 * var(--u)); line-height: 1; }
+.enseigne .pixels { filter: drop-shadow(calc(.5 * var(--u)) calc(.5 * var(--u)) 0 var(--accent)); }
+
+.cadre {
+  margin-top: calc(1 * var(--u));
+  padding: calc(3 * var(--u)) calc(5 * var(--u));
+  background: #0a0616;
+  border-radius: calc(1.5 * var(--u));
+}
+
+.pupitre {
+  width: calc(96 * var(--u));
+  height: calc(20 * var(--u));
+  margin-top: calc(1 * var(--u));
+  padding: 0 calc(10 * var(--u)) calc(3 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  clip-path: polygon(7% 0, 93% 0, 100% 80%, 100% 100%, 0 100%, 0 80%);
+  background: linear-gradient(transparent 80%, #0a0518 80%), linear-gradient(#26124f, #3a1a78);
+}
+
+/* Le joystick. JavaScript modifie --dx et --dy pour incliner la boule. */
+.manette {
+  position: relative;
+  width: calc(16 * var(--u));
+  height: calc(16 * var(--u));
+  border-radius: 50%;
+  background: radial-gradient(circle, #000 0 25%, #1a0d38 26%);
+  touch-action: none; /* le doigt dirige le jeu au lieu de faire défiler */
+  cursor: grab;
+}
+.boule {
+  position: absolute;
+  inset: 28%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffb3d6 0 10%, var(--rose) 32%, #96104f);
+  transform: translate(calc(var(--dx, 0) * 35%), calc(var(--dy, 0) * 35%));
+  transition: transform .08s;
+  pointer-events: none;
+}
+
+.poussoirs { display: flex; align-items: flex-end; gap: calc(1.4 * var(--u)); }
+.poussoirs button {
+  width: calc(10 * var(--u));
+  display: grid;
+  justify-items: center;
+  gap: calc(1.4 * var(--u));
+  background: none;
+  font-size: calc(1.5 * var(--u));
+  line-height: 1;
+  touch-action: manipulation;
+}
+/* Le rond coloré est créé par ::before ; --teinte donne sa couleur. */
+.poussoirs button::before {
+  content: "";
+  width: var(--taille, calc(8 * var(--u)));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--teinte) 0 52%, color-mix(in srgb, var(--teinte) 60%, #000) 54%);
+  box-shadow: 0 calc(.9 * var(--u)) 0 #0a0518;
+  transition: transform .06s;
+}
+.poussoirs button.petit { --taille: calc(5.6 * var(--u)); }
+.poussoirs button:hover::before { filter: brightness(1.2); }
+.poussoirs button:active::before, .poussoirs button.enfonce::before { transform: translateY(calc(.6 * var(--u))); }
+
+.monnayeurs { margin: auto; display: flex; gap: calc(6 * var(--u)); padding: calc(1 * var(--u)); }
+.monnayeurs i {
+  width: calc(12 * var(--u));
+  height: calc(3 * var(--u));
+  background: linear-gradient(90deg, transparent 46%, #000 46% 54%, transparent 54%), var(--rose);
+}
+
+/* ==========================================================
+   CSS 4. LE TUBE ET SES ÉCRANS
+   Tous les écrans existent en permanence, empilés et cachés.
+   Seuls ceux qui portent la classe « actif » sont visibles.
+   ========================================================== */
+.tube {
+  position: relative;
+  width: calc(72 * var(--u));
+  height: calc(55 * var(--u));
+  overflow: hidden;
+  background: #0b0619;
+  border-radius: calc(2 * var(--u));
+  box-shadow: 0 0 calc(3 * var(--u)) var(--accent);
+}
+/* Lignes fines et coins sombres d'un vieil écran. pointer-events: none
+   laisse passer les clics, sinon les boutons seraient bloqués. */
+.tube::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse, transparent 62%, rgba(0, 0, 0, .5)),
+    repeating-linear-gradient(rgba(0, 0, 0, .2) 0 1px, transparent 1px 3px);
+}
+.ecran {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(2.6 * var(--u));
+  padding: calc(3 * var(--u));
+  text-align: center;
+  font-size: calc(2.9 * var(--u));
+}
+.ecran.actif { display: flex; animation: allumage .22s ease-out; }
+@keyframes allumage { from { transform: scaleY(.04); filter: brightness(4); } }
+.ecran h2 { font-size: calc(5.4 * var(--u)); line-height: 1; color: var(--accent); }
+.ecran.voile { z-index: 2; background: rgba(11, 6, 25, .87); }
+
+/* Le menu et ses trois cartes. */
+.surtitre { font-size: calc(3.4 * var(--u)); line-height: 1; }
+.cartes { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(2 * var(--u)); width: 100%; }
+.carte {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: calc(2 * var(--u));
+  height: calc(33 * var(--u));
+  background: var(--nuit);
+  border: calc(.5 * var(--u)) solid #4a2f80;
+  font-size: calc(2.5 * var(--u));
+  transition: transform .12s;
+}
+.carte canvas { width: calc(16 * var(--u)); image-rendering: pixelated; }
+.carte .pixels { color: var(--couleur); }
+.carte small { font-size: calc(2.4 * var(--u)); color: var(--lavande); }
+.carte:hover { background: #24124d; }
+.carte:focus {
+  outline: 0;
+  border-color: var(--couleur);
+  background: #2b1560;
+  transform: translateY(calc(-1 * var(--u)));
+  box-shadow: 0 0 calc(3 * var(--u)) var(--couleur);
+}
+.carte:focus canvas { animation: sautiller .6s steps(2) infinite; }
+@keyframes sautiller { 50% { transform: translateY(-6%); } }
+
+.boutons { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(2 * var(--u)); }
+.bouton {
+  padding: calc(1.6 * var(--u)) calc(2.6 * var(--u));
+  font-size: calc(2.4 * var(--u));
+  line-height: 1;
+  background: #2b1560;
+  border: calc(.4 * var(--u)) solid var(--violet);
+}
+.bouton:hover { background: #3b1d82; }
+.bouton:focus { outline: 0; color: var(--noir); background: var(--ivoire); border-color: var(--ivoire); }
+
+.ecran dl { display: grid; grid-template-columns: auto auto; gap: calc(1.6 * var(--u)); text-align: left; }
+.ecran dt { text-align: right; }
+
+/* L'écran de jeu : le tableau des scores puis la zone de dessin. */
+.ecran.jeu { padding: 0; gap: 0; justify-content: flex-start; }
+.tableau {
+  width: 100%;
+  height: calc(7 * var(--u));
+  padding: 0 calc(3 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--nuit);
+  color: var(--lavande);
+}
+.tableau b { margin-left: calc(1 * var(--u)); color: var(--ivoire); }
+#toile { width: 100%; height: calc(48 * var(--u)); outline: 0; }
+.nouveau-record { color: var(--cyan); animation: clignoter 1s steps(2) infinite; }
+@keyframes clignoter { 50% { opacity: .35; } }
+
+/* ==========================================================
+   CSS 5. L'ADAPTATION AUX AUTRES ÉCRANS
+   @media applique des règles seulement si la condition est remplie.
+   ========================================================== */
+@media (max-aspect-ratio: 8/5) { /* fenêtre peu large : affiches en dessous */
+  .salle { grid-template-columns: 1fr 1fr; padding-bottom: 40px; }
+  .borne { grid-column: 1 / -1; min-height: 0; }
+  .affiche { grid-row: 2; margin-top: 30px; }
+}
+@media (max-aspect-ratio: 3/4) { /* téléphone : commandes plus grosses */
+  .pupitre { height: calc(56 * var(--u)); padding: 0 calc(5 * var(--u)) calc(10 * var(--u)); }
+  .manette { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+  .poussoirs { width: calc(44 * var(--u)); flex-wrap: wrap; justify-content: center; }
+  .poussoirs button { width: calc(19 * var(--u)); --taille: calc(14 * var(--u)); font-size: calc(2.8 * var(--u)); }
+  .poussoirs button.petit { width: calc(13 * var(--u)); --taille: calc(11 * var(--u)); font-size: calc(2.2 * var(--u)); }
+}
+@media (max-width: 560px) {
+  .salle { grid-template-columns: 1fr; }
+  .affiche { grid-row: auto; }
+  .borne { grid-row: 1; }
+}
+@media (prefers-reduced-motion: reduce) { /* respecte le réglage du visiteur */
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+
+<body>
+<!-- ==========================================================
+     HTML : LA STRUCTURE
+     Les attributs data-... sont des étiquettes lues par JavaScript :
+       data-pixel : texte à dessiner en lettres pixelisées
+       data-ecran : nom d'un écran du tube
+       data-choix : élément que les flèches peuvent sélectionner
+       data-ordre : action à exécuter lors d'un clic
+     ========================================================== -->
+<main class="salle">
+
+  <!-- Affiche de gauche : remplie par remplirCommandes(). -->
+  <aside class="affiche">
+    <h2 data-pixel="COMMANDES"></h2>
+    <dl id="liste-commandes"></dl>
+  </aside>
+
+  <div class="borne">
+    <header class="enseigne"><h1 id="enseigne"></h1></header>
+
+    <div class="cadre">
+      <div class="tube">
+
+        <!-- Écran 1 : le menu. Les cartes sont créées par construireMenu(). -->
+        <section class="ecran" data-ecran="menu">
+          <p class="surtitre" data-pixel="CHOISIS TON JEU"></p>
+          <div class="cartes" id="cartes"></div>
+          <p>Flèches pour choisir, Entrée pour valider</p>
+        </section>
+
+        <!-- Écran 2 : la présentation du jeu choisi. -->
+        <section class="ecran" data-ecran="pret">
+          <h2 id="pret-titre"></h2>
+          <p id="pret-accroche"></p>
+          <dl id="pret-commandes"></dl>
+          <div class="boutons">
+            <button class="bouton" data-choix data-ordre="demarrer" data-pixel="DEMARRER"></button>
+            <button class="bouton" data-choix data-ordre="menu" data-pixel="MENU"></button>
+          </div>
+        </section>
+
+        <!-- Écran 3 : le jeu. Le canvas est une toile que JavaScript peint. -->
+        <section class="ecran jeu" data-ecran="jeu">
+          <div class="tableau">
+            <p>SCORE<b id="score"></b></p>
+            <p><span id="info-nom"></span><b id="info-valeur"></b></p>
+            <p>RECORD<b id="record"></b></p>
+          </div>
+          <canvas id="toile" width="1296" height="864" tabindex="-1" aria-label="Zone de jeu"></canvas>
+        </section>
+
+        <!-- Écran 4 : la pause, posée par-dessus le jeu. -->
+        <section class="ecran voile" data-ecran="pause">
+          <h2 data-pixel="PAUSE"></h2>
+          <div class="boutons">
+            <button class="bouton" data-choix data-ordre="pause" data-pixel="REPRENDRE"></button>
+            <button class="bouton" data-choix data-ordre="demarrer" data-pixel="RECOMMENCER"></button>
+            <button class="bouton" data-choix data-ordre="menu" data-pixel="MENU"></button>
+          </div>
+        </section>
+
+        <!-- Écran 5 : la fin de partie, commune aux trois jeux. -->
+        <section class="ecran voile" data-ecran="fin">
+          <h2 id="fin-titre"></h2>
+          <p id="fin-message"></p>
+          <p class="surtitre" id="fin-score"></p>
+          <p class="nouveau-record" id="fin-record">Nouveau record !</p>
+          <div class="boutons">
+            <button class="bouton" data-choix data-ordre="demarrer" data-pixel="REJOUER"></button>
+            <button class="bouton" data-choix data-ordre="menu" data-pixel="MENU"></button>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- Le pupitre : le joystick et les boutons fonctionnent réellement. -->
+    <div class="pupitre">
+      <div class="manette" id="manette" aria-hidden="true"><span class="boule"></span></div>
+      <div class="poussoirs">
+        <button id="bouton-action" style="--teinte: var(--rose)" data-pixel="ACTION"></button>
+        <button data-ordre="valider" style="--teinte: var(--cyan)" data-pixel="START"></button>
+        <button class="petit" data-ordre="pause" style="--teinte: var(--violet)" data-pixel="PAUSE"></button>
+        <button class="petit" data-ordre="menu" style="--teinte: var(--violet)" data-pixel="MENU"></button>
+        <button class="petit" id="bouton-son" data-ordre="son" style="--teinte: var(--bleu)" data-pixel="SON OUI"></button>
+      </div>
+    </div>
+    <div class="monnayeurs" aria-hidden="true"><i></i><i></i></div>
+  </div>
+
+  <!-- Affiche de droite : remplie par afficherRecords(). -->
+  <aside class="affiche records">
+    <h2 data-pixel="RECORDS"></h2>
+    <dl id="liste-records"></dl>
+  </aside>
+</main>
+
+<script>
+'use strict'; // demande au navigateur de signaler davantage d'erreurs
+
+/* ============================================================
+   JS 1. LES CONSTANTES ET LES PETITS OUTILS COMMUNS
+   const crée une boîte qu'on ne remplacera pas ; let, une boîte
+   dont le contenu pourra changer.
+   ============================================================ */
+
+// Taille de la zone de jeu, en pixels « logiques ».
+// Le point (0, 0) est en haut à gauche, et y augmente vers le BAS.
+const LARGEUR = 648;
+const HAUTEUR = 432;
+const CASE = 24; // côté d'une case pour Snake et le labyrinthe
+
+const COULEURS = {
+  noir: '#07040f', violet: '#8f45ff', bleu: '#2f7bff', cyan: '#35e4ff',
+  rose: '#ff2e93', ivoire: '#fff3e0', lumiere: '#cbff5e'
+};
+
+// Chaque direction indique de combien x et y changent pour un pas.
+const DIRECTIONS = {
+  haut: { x: 0, y: -1 },
+  bas: { x: 0, y: 1 },
+  gauche: { x: -1, y: 0 },
+  droite: { x: 1, y: 0 }
+};
+
+// Raccourci : trouver un élément de la page grâce à son id.
+function element(id) {
+  return document.getElementById(id);
+}
+
+// Garde une valeur entre un minimum et un maximum. borner(12, 0, 10) donne 10.
+function borner(valeur, minimum, maximum) {
+  return Math.max(minimum, Math.min(maximum, valeur));
+}
+
+// Tire un élément au hasard dans une liste.
+function auHasard(liste) {
+  return liste[Math.floor(Math.random() * liste.length)];
+}
+
+// Vrai si les directions sont contraires : leurs pas s'annulent (1 + -1 = 0).
+function sontOpposees(nomA, nomB) {
+  const a = DIRECTIONS[nomA];
+  const b = DIRECTIONS[nomB];
+  return Boolean(a && b) && a.x + b.x === 0 && a.y + b.y === 0;
+}
+
+/* ============================================================
+   JS 2. LE DESSIN EN PIXELS
+   ============================================================ */
+
+/* L'alphabet pixelisé : chaque lettre fait 5 pixels de large et 7 de haut.
+   Un signe du code décrit une ligne : c'est un nombre de 0 à 31 écrit en
+   base 32 (0 à 9 puis a à v). En binaire, ce nombre donne 5 chiffres,
+   où 1 signifie « pixel allumé ». Exemple : h = 17 = 10001, soit X...X */
+const ALPHABET = {
+  A: 'ehhvhhh', B: 'uhhuhhu', C: 'ehggghe', D: 'uhhhhhu', E: 'vgguggv', F: 'vgguggg',
+  G: 'ehgnhhe', H: 'hhhvhhh', I: 'e44444e', J: '72222ic', K: 'hikokih', L: 'ggggggv',
+  M: 'hrllhhh', N: 'hhpljhh', O: 'ehhhhhe', P: 'uhhuggg', Q: 'ehhhlid', R: 'uhhukih',
+  S: 'fgge11u', T: 'v444444', U: 'hhhhhhe', V: 'hhhhha4', W: 'hhhllla', X: 'hha4ahh',
+  Y: 'hha4444', Z: 'v1248gv', 0: 'ehjlphe', 1: '4c4444e', 2: 'eh1248v', 3: 'v2421he',
+  4: '26aiv22', 5: 'vgu11he', 6: '68guhhe', 7: 'v124888', 8: 'ehhehhe', 9: 'ehhf12c',
+  '-': '000v000', '/': '01248g0', '!': '4444404', '?': 'eh12404'
+};
+
+// Transforme un texte en « chemin » : la liste des petits carrés à remplir.
+// Ce chemin sert à la fois pour la page (SVG) et pour les jeux (canvas).
+function tracerTexte(texte) {
+  let chemin = '';
+  [...texte].forEach(function (lettre, rang) {
+    const code = ALPHABET[lettre];
+    if (!code) return; // une espace : rien à dessiner
+    for (let y = 0; y < 7; y++) {
+      const ligne = parseInt(code[y], 32).toString(2).padStart(5, '0');
+      for (let x = 0; x < 5; x++) {
+        if (ligne[x] === '1') chemin += `M${rang * 6 + x} ${y}h1v1h-1z`;
+      }
+    }
+  });
+  return chemin;
+}
+
+// Affiche un texte pixelisé dans un élément de la page.
+// aria-label garde le vrai texte pour les lecteurs d'écran.
+function pixeliser(cible, texte) {
+  texte = String(texte);
+  cible.innerHTML = `<svg class="pixels" role="img" aria-label="${texte}" shape-rendering="crispEdges"
+    viewBox="0 0 ${texte.length * 6 - 1} 7"><path d="${tracerTexte(texte)}"/></svg>`;
+}
+
+// Écrit un texte pixelisé, centré sur (x, y), dans la zone de jeu.
+function ecrire(ctx, texte, x, y, taille, couleur) {
+  ctx.save(); // mémorise les réglages du pinceau
+  ctx.translate(x - (texte.length * 6 - 1) * taille / 2, y - 3.5 * taille);
+  ctx.scale(taille, taille);
+  ctx.fillStyle = couleur;
+  ctx.fill(new Path2D(tracerTexte(texte)));
+  ctx.restore(); // retrouve les réglages d'avant
+}
+
+/* Dessine un personnage à partir de lignes de texte. Chaque lettre du motif
+   correspond à une couleur ; un point signifie « vide ». On crée ainsi des
+   dessins rétro sans aucune image. */
+function dessinerMotif(ctx, motif, couleurs, centreX, centreY, taille) {
+  const gauche = centreX - motif[0].length * taille / 2;
+  const haut = centreY - motif.length * taille / 2;
+  motif.forEach(function (ligne, y) {
+    [...ligne].forEach(function (lettre, x) {
+      if (!couleurs[lettre]) return;
+      ctx.fillStyle = couleurs[lettre];
+      // + 0.3 évite de fines fentes entre les carrés
+      ctx.fillRect(gauche + x * taille, haut + y * taille, taille + 0.3, taille + 0.3);
+    });
+  });
+}
+
+// Fabrique un lot d'étincelles : les petites explosions de carrés colorés.
+function creerEtincelles() {
+  let liste = [];
+  return {
+    // Ajoute des étincelles qui partent dans des directions au hasard.
+    jaillir(x, y, couleur, nombre) {
+      for (let i = 0; i < nombre; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const vitesse = 40 + Math.random() * 130;
+        liste.push({ x, y, couleur, vx: Math.cos(angle) * vitesse, vy: Math.sin(angle) * vitesse, vie: 0.5 });
+      }
+    },
+    // Les déplace, puis garde seulement celles qui sont encore en vie.
+    mettreAJour(ecart) {
+      liste.forEach(function (e) {
+        e.x += e.vx * ecart;
+        e.y += e.vy * ecart;
+        e.vie -= ecart;
+      });
+      liste = liste.filter((e) => e.vie > 0);
+    },
+    dessiner(ctx) {
+      liste.forEach(function (e) {
+        ctx.globalAlpha = e.vie * 2; // de plus en plus transparente
+        ctx.fillStyle = e.couleur;
+        ctx.fillRect(e.x - 2, e.y - 2, 4, 4);
+      });
+      ctx.globalAlpha = 1;
+    }
+  };
+}
+
+/* ============================================================
+   JS 3. LES SONS
+   Aucun fichier audio : un oscillateur fabrique chaque bip.
+   Une note s'écrit [fréquence, durée en secondes].
+   ============================================================ */
+const NOTES = {
+  menu: [[520, 0.05]],
+  depart: [[330, 0.08], [440, 0.08], [660, 0.14]],
+  manger: [[520, 0.05], [780, 0.08]],
+  pollen: [[700, 0.03]],
+  rebond: [[260, 0.05]],
+  raquette: [[420, 0.06]],
+  flash: [[900, 0.05], [600, 0.05], [1100, 0.12]],
+  choc: [[220, 0.1], [140, 0.18]],
+  victoire: [[440, 0.1], [550, 0.1], [660, 0.1], [880, 0.25]],
+  defaite: [[330, 0.14], [247, 0.14], [165, 0.3]]
+};
+let audio = null;
+let sonActif = true;
+
+function jouerSon(nom) {
+  if (!sonActif || !window.AudioContext) return;
+  // Les navigateurs interdisent le son avant une action du joueur :
+  // on prépare donc l'audio au premier bruitage seulement.
+  if (!audio) audio = new AudioContext();
+  audio.resume();
+  let debut = audio.currentTime;
+  NOTES[nom].forEach(function ([frequence, duree]) {
+    const oscillateur = audio.createOscillator();
+    const volume = audio.createGain();
+    oscillateur.type = 'square'; // onde carrée : le timbre des vieilles consoles
+    oscillateur.frequency.value = frequence;
+    volume.gain.setValueAtTime(0.05, debut);
+    volume.gain.exponentialRampToValueAtTime(0.0001, debut + duree);
+    oscillateur.connect(volume);
+    volume.connect(audio.destination);
+    oscillateur.start(debut);
+    oscillateur.stop(debut + duree);
+    debut += duree; // la note suivante commence quand celle-ci se termine
+  });
+}
+
+/* ============================================================
+   COMMENT LES JEUX COMMUNIQUENT AVEC LA BORNE
+
+   Chaque jeu est une fonction creer...(outils) qui prépare une partie.
+   Il reçoit « outils », une boîte de fonctions pour parler à la borne :
+     outils.score(120)          annonce le nouveau score
+     outils.info('VIES', 2)     affiche une information
+     outils.fin(true, 'Bravo')  termine la partie (true = victoire)
+     outils.son('manger')       joue un bruitage
+     outils.estAppuyee('haut')  dit si une commande est maintenue
+
+   Chaque jeu rend toujours les quatre mêmes fonctions :
+     mettreAJour(ecart)  calcule la suite ; ecart = temps écoulé en secondes
+     dessiner(ctx)       peint l'image ; ctx est le « pinceau » du canvas
+     direction(nom)      réagit à une flèche
+     action()            réagit à Espace
+
+   C'est comme une console et ses cartouches : la prise est identique,
+   donc les jeux restent indépendants les uns des autres.
+   ============================================================ */
+
+/* ============================================================
+   JS 4. JEU 1 : SNAKE TURBO
+   L'écran est une grille de 27 colonnes sur 18 lignes. Le serpent est un
+   tableau de cases : serpent[0] est sa tête.
+   ============================================================ */
+function creerSnake(outils) {
+  const COLONNES = LARGEUR / CASE;
+  const LIGNES = HAUTEUR / CASE;
+  const POMME = ['....vv..', '...v....', '.rrvrrr.', 'rbrrrrrr', 'rbrrrrrr', 'rrrrrrrr', '.rrrrrr.', '..rr.rr.'];
+  const COULEURS_POMME = { r: COULEURS.rose, b: '#ffc2de', v: COULEURS.cyan };
+
+  const etincelles = creerEtincelles();
+  let serpent = [{ x: 8, y: 9 }, { x: 7, y: 9 }, { x: 6, y: 9 }];
+  let obstacles = [];       // les cristaux à éviter
+  let direction = 'droite'; // direction actuelle
+  let virages = [];         // virages demandés, pas encore effectués
+  let pommes = 0;           // nombre de pommes mangées
+  let chrono = 0;           // temps écoulé depuis le dernier pas
+  let pomme = null;
+  pomme = choisirCaseLibre(0);
+  outils.info('LONGUEUR', serpent.length);
+
+  function memeCase(a, b) {
+    return a.x === b.x && a.y === b.y;
+  }
+
+  // Note toutes les cases libres assez loin de la tête, puis en tire une.
+  // Ainsi, rien n'apparaît sous le serpent ni juste devant lui.
+  function choisirCaseLibre(distanceTete) {
+    const libres = [];
+    for (let y = 0; y < LIGNES; y++) {
+      for (let x = 0; x < COLONNES; x++) {
+        const position = { x, y };
+        const occupee = [...serpent, ...obstacles, pomme].some((c) => c && memeCase(c, position));
+        const distance = Math.abs(x - serpent[0].x) + Math.abs(y - serpent[0].y);
+        if (!occupee && distance >= distanceTete) libres.push(position);
+      }
+    }
+    return auHasard(libres); // vaut undefined s'il n'y a plus de place
+  }
+
+  // Enregistre un virage. On refuse le demi-tour, qui serait mortel. La file
+  // d'attente garde deux virages, pour les joueurs aux doigts rapides.
+  function changerDirection(nouvelle) {
+    const derniere = virages[virages.length - 1] || direction;
+    if (nouvelle === derniere || sontOpposees(nouvelle, derniere)) return;
+    if (virages.length < 2) virages.push(nouvelle);
+  }
+
+  // Fait avancer le serpent d'une case : c'est le cœur du jeu.
+  // Astuce : ajouter une tête devant et retirer le dernier anneau donne
+  // l'impression que tout le corps se déplace. S'il mange, on garde le
+  // dernier anneau : le serpent a donc grandi d'une case.
+  function avancer() {
+    if (virages.length > 0) direction = virages.shift();
+    const pas = DIRECTIONS[direction];
+    const tete = { x: serpent[0].x + pas.x, y: serpent[0].y + pas.y };
+    const mange = memeCase(tete, pomme);
+    const corps = mange ? serpent : serpent.slice(0, -1); // tout sauf le dernier
+
+    const horsGrille = tete.x < 0 || tete.x >= COLONNES || tete.y < 0 || tete.y >= LIGNES;
+    const choc = [...corps, ...obstacles].some((c) => memeCase(c, tete));
+    if (horsGrille || choc) {
+      outils.fin(false, 'Le serpent s’est cogné !');
+      return;
+    }
+    serpent = [tete, ...corps];
+    if (mange) mangerPomme();
+  }
+
+  function mangerPomme() {
+    pommes++;
+    etincelles.jaillir(centre(pomme.x), centre(pomme.y), COULEURS.rose, 14);
+    outils.son('manger');
+    outils.score(pommes * 10);
+    outils.info('LONGUEUR', serpent.length);
+
+    // Un nouveau cristal toutes les 4 pommes. % donne le reste d'une division.
+    if (pommes % 4 === 0) {
+      const cristal = choisirCaseLibre(6);
+      if (cristal) obstacles.push(cristal);
+    }
+    pomme = choisirCaseLibre(0);
+    if (!pomme) outils.fin(true, 'Le serpent remplit tout l’écran !');
+  }
+
+  // L'écran se redessine environ 60 fois par seconde, mais le serpent doit
+  // avancer moins vite. Le chrono attend la fin de la pause avant chaque pas.
+  function mettreAJour(ecart) {
+    etincelles.mettreAJour(ecart);
+    let pause = Math.max(0.065, 0.15 - pommes * 0.003); // accélère peu à peu
+    if (outils.estAppuyee('action')) pause /= 2;        // turbo avec Espace
+    chrono += ecart;
+    if (chrono >= pause) {
+      chrono = 0;
+      avancer();
+    }
+  }
+
+  // Convertit un numéro de case en position du centre, en pixels.
+  function centre(numero) {
+    return numero * CASE + CASE / 2;
+  }
+
+  function dessiner(ctx) {
+    // On repeint tout à chaque image, en commençant par le fond.
+    ctx.fillStyle = COULEURS.noir;
+    ctx.fillRect(0, 0, LARGEUR, HAUTEUR);
+    ctx.fillStyle = '#35206b';
+    for (let y = 1; y < LIGNES; y++) {
+      for (let x = 1; x < COLONNES; x++) ctx.fillRect(x * CASE - 1, y * CASE - 1, 2, 2);
+    }
+    ctx.strokeStyle = COULEURS.violet;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, LARGEUR - 4, HAUTEUR - 4);
+
+    if (pomme) dessinerMotif(ctx, POMME, COULEURS_POMME, centre(pomme.x), centre(pomme.y), 2.5);
+    obstacles.forEach((o) => dessinerCristal(ctx, centre(o.x), centre(o.y)));
+
+    // hsl() permet de faire varier la teinte du bleu vers le violet.
+    serpent.forEach(function (anneau, rang) {
+      const teinte = 188 + Math.min(rang * 5, 90);
+      ctx.fillStyle = `hsl(${teinte}, 100%, 60%)`;
+      ctx.fillRect(anneau.x * CASE + 1, anneau.y * CASE + 1, CASE - 2, CASE - 2);
+      ctx.fillStyle = `hsl(${teinte}, 100%, 78%)`;
+      ctx.fillRect(anneau.x * CASE + 4, anneau.y * CASE + 4, 6, 6);
+    });
+    dessinerYeux(ctx);
+    etincelles.dessiner(ctx);
+  }
+
+  function dessinerCristal(ctx, x, y) {
+    ctx.fillStyle = COULEURS.violet;
+    ctx.beginPath(); // un losange : quatre points reliés
+    ctx.moveTo(x, y - 11);
+    ctx.lineTo(x + 9, y);
+    ctx.lineTo(x, y + 11);
+    ctx.lineTo(x - 9, y);
+    ctx.fill();
+    ctx.fillStyle = COULEURS.ivoire;
+    ctx.fillRect(x - 3, y - 5, 3, 6);
+  }
+
+  // Les yeux regardent dans la direction du mouvement.
+  function dessinerYeux(ctx) {
+    const pas = DIRECTIONS[direction];
+    [-1, 1].forEach(function (cote) {
+      const x = centre(serpent[0].x) + pas.x * 4 + pas.y * cote * 6;
+      const y = centre(serpent[0].y) + pas.y * 4 + pas.x * cote * 6;
+      ctx.fillStyle = COULEURS.ivoire;
+      ctx.fillRect(x - 4, y - 4, 8, 8);
+      ctx.fillStyle = COULEURS.noir;
+      ctx.fillRect(x - 2 + pas.x * 2, y - 2 + pas.y * 2, 4, 4);
+    });
+  }
+
+  return { mettreAJour, dessiner, direction: changerDirection, action() {} };
+}
+
+/* ============================================================
+   JS 5. JEU 2 : LUCIOLE (labyrinthe)
+   Une luciole récolte le pollen de deux jardins en évitant trois
+   chauves-souris. Son flash étourdit celles qui sont proches.
+   ============================================================ */
+
+/* Les plans des jardins, écrits en texte :
+     # une haie    . un pollen    L la luciole    C une chauve-souris
+   Pour créer ton niveau, garde 17 lignes de 27 signes, un mur tout autour,
+   un seul L, trois C et des pollens tous accessibles. */
+const JARDINS = [
+  [
+    '###########################',
+    '#.........................#',
+    '#.#.#####.###.###.#####.#.#',
+    '#...#.....#.....#.....#...#',
+    '#.#.#.#####.###.#####.#.#.#',
+    '#.#.#.................#.#.#',
+    '#.#.#.#.#.#.#.#.#.#.#.#.#.#',
+    '#...#...#..C.C.C..#...#...#',
+    '#.#####.#.###.###.#.#####.#',
+    '#.#.....#...#.#...#.....#.#',
+    '#.#.#.###.#.#.#.#.###.#.#.#',
+    '#.....#...#.....#...#.....#',
+    '#.#.#.#.###.###.###.#.#.#.#',
+    '#...#.....#.....#.....#...#',
+    '#.#.#####.#.#.#.#.#####.#.#',
+    '#............L............#',
+    '###########################'
+  ],
+  [
+    '###########################',
+    '#...#.................#...#',
+    '#.#.#.#.#.#.#.#.#.#.#.#.#.#',
+    '#.....#.#.#.....#.#.#.....#',
+    '#.###.#.#.###.###.#.#.###.#',
+    '#...#...#..C.C.C..#...#...#',
+    '#.#.#.###.#######.###.#.#.#',
+    '#.....#...#.....#...#.....#',
+    '#.###.#.###.#.#.###.#.###.#',
+    '#...#.....#.#.#.#.....#...#',
+    '#.#.#.###.#.#.#.#.###.#.#.#',
+    '#.......#...#.#...#.......#',
+    '#.###.#.#.###.###.#.#.###.#',
+    '#.#.....#.........#.....#.#',
+    '#.#.###.###.#.#.###.###.#.#',
+    '#............L............#',
+    '###########################'
+  ]
+];
+
+function creerLuciole(outils) {
+  // Deux dessins par personnage : les alterner fait battre les ailes.
+  const LUCIOLE = [
+    ['a.a.....a.a', 'aa.a...a.aa', '.aa.ttt.aa.', '..aatttaa..', '....ttt....', '....lll....', '...lllll...', '...lwwll...', '....lll....'],
+    ['...a...a...', '....a.a....', '....ttt....', '..aatttaa..', '.aa.ttt.aa.', 'aa..lll..aa', '...lllll...', '...lwwll...', '....lll....']
+  ];
+  const COULEURS_LUCIOLE = { a: '#bfefff', t: COULEURS.rose, l: COULEURS.lumiere, w: '#ffffff' };
+  const CHAUVE_SOURIS = [
+    ['c....c.c....c', 'cc..ccccc..cc', 'ccccyccyccccc', '.ccccccccccc.', '..c.ccccc.c..', '.....c.c.....'],
+    ['.....c.c.....', '....ccccc....', '..ccyccycccc.', '.ccccccccccc.', 'cc.c.ccc.c.cc', 'c....c.c....c']
+  ];
+  const CARACTERES = [
+    { nom: 'pisteuse', couleur: COULEURS.rose },      // te poursuit
+    { nom: 'patrouilleuse', couleur: COULEURS.cyan }, // fait le tour des coins
+    { nom: 'capricieuse', couleur: '#b98aff' }        // va au hasard
+  ];
+  const RONDE = [{ x: 1, y: 1 }, { x: 25, y: 1 }, { x: 25, y: 15 }, { x: 1, y: 15 }];
+
+  const etincelles = creerEtincelles();
+  let numeroJardin = 0;
+  let vies = 3;
+  let score = 0;
+  let temps = 0;     // sert aux animations
+  let attente = 0;   // courte pause avant chaque départ
+  let flashs = 0;    // flashs restants
+  let eclat = 0;     // durée restante de la lumière du flash
+  let voulue = null; // dernière direction demandée par le joueur
+  let murs, pollens, depart, nids, luciole, ennemies;
+  preparerJardin();
+
+  // Lit le plan signe par signe et le transforme en données utilisables.
+  function preparerJardin() {
+    murs = [];           // murs[y][x] vaut true s'il y a une haie
+    pollens = new Set(); // un Set est une collection sans doublon
+    nids = [];           // points de départ des chauves-souris
+    flashs = 3;
+    JARDINS[numeroJardin].forEach(function (ligne, y) {
+      murs.push([...ligne].map((signe) => signe === '#'));
+      [...ligne].forEach(function (signe, x) {
+        if (signe === '.') pollens.add(cle(x, y));
+        if (signe === 'L') depart = { x, y };
+        if (signe === 'C') nids.push({ x, y });
+      });
+    });
+    placerPersonnages();
+  }
+
+  // Remet tout le monde à sa place, au début et après une vie perdue.
+  function placerPersonnages() {
+    luciole = creerPersonnage(depart, 6.2);
+    ennemies = nids.map(function (nid, rang) {
+      // Les ... recopient toutes les informations d'un objet dans un autre.
+      return { ...creerPersonnage(nid, 3.5 + numeroJardin * 0.5), ...CARACTERES[rang], etourdie: 0, etape: 0 };
+    });
+    voulue = null;
+    attente = 1.5;
+    outils.info('VIES', vies);
+  }
+
+  // progression va de 0 (sur sa case) à 1 (arrivé sur la case suivante).
+  function creerPersonnage(position, vitesse) {
+    return { x: position.x, y: position.y, vitesse, direction: null, progression: 0 };
+  }
+
+  // Transforme une position en texte, par exemple « 5,3 », pour la chercher.
+  function cle(x, y) {
+    return `${x},${y}`;
+  }
+
+  function estLibre(personnage, nom) {
+    const pas = DIRECTIONS[nom];
+    return Boolean(pas) && !murs[personnage.y + pas.y][personnage.x + pas.x];
+  }
+
+  // Fait glisser un personnage vers la case suivante. La même fonction sert à
+  // tous : seule change choisir, la fonction qui décide où aller ensuite.
+  function deplacer(personnage, ecart, choisir) {
+    if (!personnage.direction) personnage.direction = choisir(personnage);
+    if (!personnage.direction) return; // aucun mouvement demandé
+    personnage.progression += personnage.vitesse * ecart;
+    if (personnage.progression < 1) return; // encore entre deux cases
+
+    const pas = DIRECTIONS[personnage.direction];
+    personnage.x += pas.x;
+    personnage.y += pas.y;
+    personnage.progression -= 1;
+    personnage.direction = choisir(personnage);
+    if (!personnage.direction) personnage.progression = 0;
+  }
+
+  // Calcule la position exacte à l'écran, même entre deux cases.
+  function enPixels(personnage) {
+    const pas = DIRECTIONS[personnage.direction] || { x: 0, y: 0 };
+    return {
+      x: (personnage.x + pas.x * personnage.progression + 0.5) * CASE,
+      y: (personnage.y + pas.y * personnage.progression + 0.5) * CASE
+    };
+  }
+
+  // La direction voulue reste en mémoire : on peut appuyer un peu avant un
+  // croisement. Le demi-tour, lui, est immédiat.
+  function changerDirection(nouvelle) {
+    voulue = nouvelle;
+    if (!sontOpposees(nouvelle, luciole.direction)) return;
+    const pas = DIRECTIONS[luciole.direction];
+    luciole.x += pas.x;
+    luciole.y += pas.y;
+    luciole.progression = 1 - luciole.progression;
+    luciole.direction = nouvelle;
+  }
+
+  // Le joueur : la direction voulue si possible, sinon tout droit, sinon arrêt.
+  function choisirPourLuciole() {
+    if (estLibre(luciole, voulue)) return voulue;
+    if (estLibre(luciole, luciole.direction)) return luciole.direction;
+    return null;
+  }
+
+  // Chaque ennemie a son caractère. La pisteuse ne vise le joueur que 6 fois
+  // sur 10 : la part de hasard laisse une chance de s'échapper.
+  function choisirPourEnnemie(ennemie) {
+    let choix = null;
+    if (ennemie.nom === 'pisteuse' && Math.random() < 0.6) {
+      choix = trouverChemin(ennemie, luciole);
+    }
+    if (ennemie.nom === 'patrouilleuse') {
+      const but = RONDE[ennemie.etape];
+      if (ennemie.x === but.x && ennemie.y === but.y) ennemie.etape = (ennemie.etape + 1) % 4;
+      choix = trouverChemin(ennemie, RONDE[ennemie.etape]);
+    }
+    if (choix) return choix;
+
+    // Sinon, au hasard, en évitant le demi-tour.
+    const libres = Object.keys(DIRECTIONS).filter((nom) => estLibre(ennemie, nom));
+    const sansDemiTour = libres.filter((nom) => !sontOpposees(nom, ennemie.direction));
+    return auHasard(sansDemiTour.length > 0 ? sansDemiTour : libres);
+  }
+
+  /* Trouve le premier pas du plus court chemin (« parcours en largeur »).
+     Imagine de l'eau versée sur la case de départ : elle atteint d'abord les
+     cases voisines, puis les voisines des voisines. La première fois qu'elle
+     touche la cible, le chemin suivi est forcément le plus court. */
+  function trouverChemin(origine, cible) {
+    const visitees = new Set([cle(origine.x, origine.y)]); // évite de tourner en rond
+    const file = [{ x: origine.x, y: origine.y, premierPas: null }];
+    while (file.length > 0) {
+      const ici = file.shift(); // prend la plus ancienne case en attente
+      if (ici.x === cible.x && ici.y === cible.y) return ici.premierPas;
+      for (const nom of Object.keys(DIRECTIONS)) {
+        const x = ici.x + DIRECTIONS[nom].x;
+        const y = ici.y + DIRECTIONS[nom].y;
+        if (murs[y][x] || visitees.has(cle(x, y))) continue;
+        visitees.add(cle(x, y));
+        file.push({ x, y, premierPas: ici.premierPas || nom });
+      }
+    }
+    return null;
+  }
+
+  function ajouterPoints(points) {
+    score += points;
+    outils.score(score);
+  }
+
+  function recolterPollen() {
+    // delete répond false s'il n'y avait pas de pollen sur cette case.
+    if (!pollens.delete(cle(luciole.x, luciole.y))) return;
+    ajouterPoints(10);
+    outils.son('pollen');
+    if (pollens.size > 0) return;
+
+    // Jardin terminé : une prime, puis le suivant ou la victoire.
+    ajouterPoints(200 + flashs * 100);
+    numeroJardin++;
+    if (numeroJardin === JARDINS.length) {
+      outils.fin(true, 'Tous les jardins sont illuminés !');
+    } else {
+      outils.son('victoire');
+      preparerJardin();
+    }
+  }
+
+  // Le flash étourdit pendant 3,5 s les ennemies situées à moins de 5 cases.
+  function declencherFlash() {
+    if (flashs === 0 || attente > 0) return;
+    flashs--;
+    eclat = 0.4;
+    outils.son('flash');
+    ennemies.forEach(function (ennemie) {
+      if (distance(luciole, ennemie) < 5 * CASE) ennemie.etourdie = 3.5;
+    });
+  }
+
+  // Math.hypot calcule la distance en ligne droite entre deux points.
+  function distance(a, b) {
+    const pa = enPixels(a);
+    const pb = enPixels(b);
+    return Math.hypot(pa.x - pb.x, pa.y - pb.y);
+  }
+
+  function perdreVie() {
+    const position = enPixels(luciole);
+    etincelles.jaillir(position.x, position.y, COULEURS.lumiere, 30);
+    vies--;
+    outils.info('VIES', vies);
+    if (vies === 0) {
+      outils.fin(false, 'Les chauves-souris ont éteint ta lumière.');
+      return;
+    }
+    outils.son('choc');
+    placerPersonnages();
+  }
+
+  function mettreAJour(ecart) {
+    temps += ecart;
+    eclat = Math.max(0, eclat - ecart);
+    etincelles.mettreAJour(ecart);
+    if (attente > 0) {
+      attente -= ecart;
+      return; // personne ne bouge pendant l'attente
+    }
+    deplacer(luciole, ecart, choisirPourLuciole);
+    ennemies.forEach(function (ennemie) {
+      if (ennemie.etourdie > 0) ennemie.etourdie -= ecart;
+      else deplacer(ennemie, ecart, choisirPourEnnemie);
+    });
+    const touchee = ennemies.some((e) => e.etourdie <= 0 && distance(luciole, e) < 15);
+    if (touchee) perdreVie();
+    else recolterPollen();
+  }
+
+  function dessiner(ctx) {
+    ctx.fillStyle = COULEURS.noir;
+    ctx.fillRect(0, 0, LARGEUR, HAUTEUR);
+    dessinerHaies(ctx);
+    dessinerPollens(ctx);
+    const position = enPixels(luciole);
+    dessinerNuit(ctx, position);
+    ennemies.forEach((ennemie) => dessinerEnnemie(ctx, ennemie));
+    // Math.floor(...) % 2 vaut tour à tour 0 et 1 : on alterne deux dessins.
+    dessinerMotif(ctx, LUCIOLE[Math.floor(temps * 14) % 2], COULEURS_LUCIOLE, position.x, position.y, 2);
+    etincelles.dessiner(ctx);
+    dessinerBandeau(ctx);
+  }
+
+  function dessinerHaies(ctx) {
+    const feuillage = ['#4b1d8f', '#5b27a8', '#3c1676'];
+    murs.forEach(function (ligne, y) {
+      ligne.forEach(function (estMur, x) {
+        if (!estMur) return;
+        // Quatre carrés de feuilles, dont la teinte dépend de la position.
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = feuillage[(x * 7 + y * 4 + i * i) % 3];
+          ctx.fillRect(x * CASE + (i % 2) * 12, y * CASE + Math.floor(i / 2) * 12, 12.3, 12.3);
+        }
+        if ((x * 5 + y * 3) % 11 === 0) { // une fleur de temps en temps
+          ctx.fillStyle = COULEURS.rose;
+          ctx.fillRect(x * CASE + 9, y * CASE + 6, 6, 12);
+          ctx.fillRect(x * CASE + 6, y * CASE + 9, 12, 6);
+        }
+      });
+    });
+  }
+
+  function dessinerPollens(ctx) {
+    ctx.fillStyle = COULEURS.ivoire;
+    pollens.forEach(function (position) {
+      const [x, y] = position.split(',').map(Number); // « 5,3 » redevient 5 et 3
+      ctx.fillRect(x * CASE + 11, y * CASE + 8, 2, 8);
+      ctx.fillRect(x * CASE + 8, y * CASE + 11, 8, 2);
+    });
+  }
+
+  // Un voile sombre avec un trou de lumière autour de la luciole.
+  function dessinerNuit(ctx, position) {
+    const rayon = 130 + Math.sin(temps * 5) * 6 + eclat * 500;
+    const halo = ctx.createRadialGradient(position.x, position.y, 8, position.x, position.y, rayon);
+    halo.addColorStop(0, `rgba(203, 255, 94, ${0.3 + eclat})`);
+    halo.addColorStop(0.5, 'rgba(120, 90, 160, 0.06)');
+    halo.addColorStop(1, 'rgba(7, 4, 15, 0.32)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, LARGEUR, HAUTEUR);
+  }
+
+  // Une ennemie étourdie est grise ; elle clignote juste avant son réveil.
+  function dessinerEnnemie(ctx, ennemie) {
+    const position = enPixels(ennemie);
+    const etourdie = ennemie.etourdie > 0;
+    const clignote = ennemie.etourdie < 1 && Math.floor(temps * 10) % 2 === 0;
+    const couleurs = {
+      c: etourdie && !clignote ? '#6b6485' : ennemie.couleur,
+      y: etourdie ? COULEURS.noir : '#ffffff'
+    };
+    const aile = etourdie ? 1 : Math.floor(temps * 8) % 2;
+    dessinerMotif(ctx, CHAUVE_SOURIS[aile], couleurs, position.x, position.y, 2);
+  }
+
+  function dessinerBandeau(ctx) {
+    const y = HAUTEUR - CASE / 2;
+    ecrire(ctx, `JARDIN ${numeroJardin + 1}/${JARDINS.length}`, 90, y, 2, COULEURS.ivoire);
+    ecrire(ctx, 'FLASHS', LARGEUR - 140, y, 2, COULEURS.ivoire);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < flashs ? COULEURS.lumiere : '#3a2c55';
+      ctx.fillRect(LARGEUR - 92 + i * 24, y - 7, 14, 14);
+    }
+    if (attente > 0) {
+      ctx.fillStyle = COULEURS.noir;
+      ctx.fillRect(LARGEUR / 2 - 80, HAUTEUR / 2 - 24, 160, 48);
+      ecrire(ctx, 'PRET ?', LARGEUR / 2, HAUTEUR / 2, 4, COULEURS.lumiere);
+    }
+  }
+
+  return { mettreAJour, dessiner, direction: changerDirection, action: declencherFlash };
+}
+
+/* ============================================================
+   JS 6. JEU 3 : DUEL COSMIQUE (raquettes)
+   Tu renvoies une comète avec ton bouclier contre l'ordinateur.
+   Un pulsar mobile, au centre, dévie les tirs. Premier à 5 buts.
+   ============================================================ */
+function creerDuel(outils) {
+  const BUTS_POUR_GAGNER = 5;
+  const EPAISSEUR = 14; // dimensions d'un bouclier
+  const LONGUEUR = 80;
+  const RAYON = 8;      // taille de la comète
+  const RAYON_PULSAR = 20;
+
+  const etincelles = creerEtincelles();
+  const etoiles = Array.from({ length: 60 }, () => ({
+    x: Math.random() * LARGEUR, y: Math.random() * HAUTEUR, taille: auHasard([1, 2, 3])
+  }));
+  const joueur = { x: 30, y: HAUTEUR / 2, buts: 0, couleur: COULEURS.cyan };
+  const ordinateur = { x: LARGEUR - 30, y: HAUTEUR / 2, buts: 0, couleur: COULEURS.rose };
+  const pulsar = { x: LARGEUR / 2, y: HAUTEUR / 2 };
+  let comete;       // position (x, y) et vitesse (vx, vy) de la balle
+  let trainee = []; // dernières positions, pour dessiner la queue
+  let score = 0;
+  let temps = 0;
+  let attente = 0;  // délai avant le service
+  let erreur = 0;   // imprécision volontaire de l'ordinateur
+  preparerService(1);
+  outils.info('ORDI', 0);
+
+  // sens vaut 1 pour aller vers la droite et -1 pour aller vers la gauche.
+  function preparerService(sens) {
+    comete = { x: LARGEUR / 2 - sens * 160, y: HAUTEUR / 2, vx: 0, vy: 0, vitesse: 310, sens };
+    trainee = [];
+    attente = 1.2;
+  }
+
+  function lancerComete() {
+    if (attente <= 0) return; // elle est déjà en jeu
+    attente = 0;
+    orienter((Math.random() - 0.5) * 1.1, comete.sens);
+    outils.son('rebond');
+  }
+
+  // Transforme un angle en vitesse horizontale (cos) et verticale (sin).
+  function orienter(angle, sens) {
+    comete.vx = Math.cos(angle) * comete.vitesse * sens;
+    comete.vy = Math.sin(angle) * comete.vitesse;
+  }
+
+  function placerBouclier(bouclier, y) {
+    bouclier.y = borner(y, LONGUEUR / 2, HAUTEUR - LONGUEUR / 2);
+  }
+
+  // On demande à chaque image si la touche est maintenue : le mouvement est
+  // continu. distance = sens × vitesse × temps.
+  function deplacerJoueur(ecart) {
+    let sens = 0;
+    if (outils.estAppuyee('haut')) sens -= 1;
+    if (outils.estAppuyee('bas')) sens += 1;
+    placerBouclier(joueur, joueur.y + sens * 400 * ecart);
+  }
+
+  // L'ordinateur vise la comète, mais avec une vitesse limitée et une petite
+  // erreur. Sans elles, il serait imbattable. Il accélère quand tu marques.
+  function deplacerOrdinateur(ecart) {
+    const cible = comete.vx > 0 ? comete.y + erreur : HAUTEUR / 2;
+    const maximum = (215 + joueur.buts * 20) * ecart;
+    placerBouclier(ordinateur, ordinateur.y + borner(cible - ordinateur.y, -maximum, maximum));
+  }
+
+  function deplacerComete(ecart) {
+    comete.x += comete.vx * ecart;
+    comete.y += comete.vy * ecart;
+    trainee = [{ x: comete.x, y: comete.y }, ...trainee].slice(0, 14);
+    // Rebond en haut et en bas : on inverse la vitesse verticale.
+    const toucheHaut = comete.y < RAYON && comete.vy < 0;
+    const toucheBas = comete.y > HAUTEUR - RAYON && comete.vy > 0;
+    if (toucheHaut || toucheBas) {
+      comete.vy = -comete.vy;
+      outils.son('rebond');
+    }
+  }
+
+  // Rebond sur un bouclier. L'angle dépend de l'endroit touché : au centre,
+  // la comète part droit ; près du bord, en diagonale. On peut donc viser.
+  function renvoyer(bouclier, sens) {
+    if (comete.vx * sens > 0) return; // elle s'éloigne déjà
+    const portee = LONGUEUR / 2 + RAYON;
+    const decalage = comete.y - bouclier.y;
+    if (Math.abs(comete.x - bouclier.x) > EPAISSEUR / 2 + RAYON) return;
+    if (Math.abs(decalage) > portee) return;
+
+    comete.vitesse = Math.min(comete.vitesse + 18, 620);
+    orienter(decalage / portee * 0.95, sens);
+    etincelles.jaillir(comete.x, comete.y, bouclier.couleur, 10);
+    outils.son('raquette');
+    if (bouclier === joueur) {
+      ajouterPoints(10);
+      erreur = (Math.random() - 0.5) * 110;
+    }
+  }
+
+  // Rebond sur le pulsar rond. (nx, ny) est la direction pulsar -> comète.
+  // « approche » mesure à quelle vitesse la comète fonce dessus ; retirer
+  // deux fois cette valeur inverse le mouvement, comme un miroir.
+  function heurterPulsar() {
+    const dx = comete.x - pulsar.x;
+    const dy = comete.y - pulsar.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    if (distance > RAYON_PULSAR + RAYON) return;
+    const nx = dx / distance;
+    const ny = dy / distance;
+    const approche = comete.vx * nx + comete.vy * ny;
+    if (approche >= 0) return;
+    comete.vx -= 2 * approche * nx;
+    comete.vy -= 2 * approche * ny;
+
+    // Évite une comète presque verticale, qui n'arriverait jamais.
+    if (Math.abs(comete.vx) < comete.vitesse * 0.5) {
+      orienter(comete.vy < 0 ? -1 : 1, comete.vx < 0 ? -1 : 1);
+    }
+    etincelles.jaillir(comete.x, comete.y, COULEURS.violet, 12);
+    outils.son('rebond');
+  }
+
+  function marquer(gagnant) {
+    gagnant.buts++;
+    etincelles.jaillir(borner(comete.x, 0, LARGEUR), comete.y, gagnant.couleur, 30);
+    outils.info('ORDI', ordinateur.buts);
+    if (gagnant === joueur) ajouterPoints(100);
+
+    if (gagnant.buts === BUTS_POUR_GAGNER) {
+      const victoire = gagnant === joueur;
+      const bilan = `${joueur.buts} à ${ordinateur.buts}`;
+      // condition ? A : B est un « if » très court qui choisit A ou B.
+      outils.fin(victoire, victoire ? `Tu gagnes ${bilan} !` : `L’ordinateur l’emporte. Résultat : ${bilan}.`);
+      return;
+    }
+    outils.son(gagnant === joueur ? 'manger' : 'choc');
+    preparerService(gagnant === joueur ? 1 : -1);
+  }
+
+  function ajouterPoints(points) {
+    score += points;
+    outils.score(score);
+  }
+
+  // L'ordre compte : on bouge, on vérifie les chocs, puis les buts.
+  function mettreAJour(ecart) {
+    temps += ecart;
+    pulsar.y = HAUTEUR / 2 + Math.sin(temps * 1.1) * 140; // va-et-vient sans fin
+    etincelles.mettreAJour(ecart);
+    deplacerJoueur(ecart);
+    if (attente > 0) {
+      if (attente <= ecart) lancerComete();
+      else attente -= ecart;
+      return;
+    }
+    deplacerOrdinateur(ecart);
+    deplacerComete(ecart);
+    renvoyer(joueur, 1);
+    renvoyer(ordinateur, -1);
+    heurterPulsar();
+    if (comete.x > LARGEUR + RAYON) marquer(joueur);
+    else if (comete.x < -RAYON) marquer(ordinateur);
+  }
+
+  // Petit outil : dessine un disque.
+  function disque(ctx, x, y, rayon, couleur) {
+    ctx.fillStyle = couleur;
+    ctx.beginPath();
+    ctx.arc(x, y, rayon, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function dessiner(ctx) {
+    ctx.fillStyle = COULEURS.noir;
+    ctx.fillRect(0, 0, LARGEUR, HAUTEUR);
+    ctx.fillStyle = '#4a3a78';
+    etoiles.forEach((e) => ctx.fillRect(e.x, e.y, e.taille, e.taille));
+    ctx.strokeStyle = 'rgba(143, 69, 255, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); // l'orbite du pulsar
+    ctx.ellipse(LARGEUR / 2, HAUTEUR / 2, 60, 175, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ecrire(ctx, String(joueur.buts), LARGEUR / 2 - 110, 48, 6, joueur.couleur);
+    ecrire(ctx, String(ordinateur.buts), LARGEUR / 2 + 110, 48, 6, ordinateur.couleur);
+
+    disque(ctx, pulsar.x, pulsar.y, RAYON_PULSAR + 5 + Math.sin(temps * 6) * 4, 'rgba(143, 69, 255, 0.35)');
+    disque(ctx, pulsar.x, pulsar.y, RAYON_PULSAR, COULEURS.violet);
+    disque(ctx, pulsar.x, pulsar.y, 9, COULEURS.ivoire);
+    dessinerBouclier(ctx, joueur, 1);
+    dessinerBouclier(ctx, ordinateur, -1);
+
+    trainee.forEach(function (point, rang) {
+      const force = 1 - rang / trainee.length; // la queue s'affine et pâlit
+      disque(ctx, point.x, point.y, RAYON * force, `rgba(255, 122, 182, ${force * 0.6})`);
+    });
+    // Pendant l'attente, la comète clignote.
+    const visible = attente <= 0 || Math.floor(temps * 8) % 2 === 1;
+    if (visible) disque(ctx, comete.x, comete.y, RAYON, COULEURS.ivoire);
+    etincelles.dessiner(ctx);
+  }
+
+  // Un bouclier bombé : une courbe tournée vers le centre du terrain.
+  function dessinerBouclier(ctx, bouclier, sens) {
+    const dos = bouclier.x - sens * EPAISSEUR / 2;
+    ctx.fillStyle = bouclier.couleur;
+    ctx.beginPath();
+    ctx.moveTo(dos, bouclier.y - LONGUEUR / 2);
+    ctx.quadraticCurveTo(dos + sens * EPAISSEUR * 2, bouclier.y, dos, bouclier.y + LONGUEUR / 2);
+    ctx.fill();
+    ctx.fillStyle = COULEURS.ivoire;
+    ctx.fillRect(dos + sens * 3 - 2, bouclier.y - 8, 4, 16);
+  }
+
+  return { mettreAJour, dessiner, direction() {}, action: lancerComete };
+}
+
+/* ============================================================
+   JS 7. LA LISTE DES JEUX
+   Le menu, les affiches et les records se construisent à partir de cette
+   liste. Un quatrième jeu ajouté ici apparaîtrait tout seul.
+   ============================================================ */
+const JEUX = {
+  snake: {
+    titre: 'SNAKE TURBO',
+    genre: 'Réflexes',
+    accroche: 'Mange les pommes, évite les murs, les cristaux et ta queue.',
+    couleur: COULEURS.cyan,
+    commandes: [[['←', '↑', '↓', '→'], 'Diriger le serpent'], [['Espace'], 'Accélérer (maintenir)']],
+    icone: ['............', '.cccccc.....', '.cncncc..v..', '.cccccc.rr..', '....ccc.rr..', '....ccc.....', '..bbbbb.....', '..bbb.......', '..bbbbbbbb..', '.......ppp..', '..pppppppp..', '............'],
+    creer: creerSnake
+  },
+  luciole: {
+    titre: 'LUCIOLE',
+    genre: 'Labyrinthe',
+    accroche: 'Récolte tout le pollen sans te faire attraper par les chauves-souris.',
+    couleur: COULEURS.lumiere,
+    commandes: [[['←', '↑', '↓', '→'], 'Voler'], [['Espace'], 'Flash : étourdir']],
+    icone: ['a..........a', 'aaa......aaa', '.aaa.rr.aaa.', '..aaarraaa..', '.....rr.....', '....llll....', '...llllll...', '...llvvll...', '...llvvll...', '....llll....', '.l...ll...l.', '............'],
+    creer: creerLuciole
+  },
+  duel: {
+    titre: 'DUEL COSMIQUE',
+    genre: 'Contre l’ordi',
+    accroche: 'Renvoie la comète avec ton bouclier. Le premier à 5 buts gagne.',
+    couleur: COULEURS.rose,
+    commandes: [[['↑', '↓'], 'Déplacer le bouclier'], [['Espace'], 'Servir tout de suite']],
+    icone: ['..........r.', '...........r', '...........r', '.........r.r', '.c......rv.r', 'c......rvv.r', 'c.....rr..r.', 'c...rr......', 'c..r........', 'c...........', '.c..........', '............'],
+    creer: creerDuel
+  }
+};
+const COULEURS_ICONES = {
+  c: COULEURS.cyan, b: COULEURS.bleu, p: COULEURS.violet, n: COULEURS.noir,
+  r: COULEURS.rose, v: COULEURS.ivoire, a: '#bfefff', l: COULEURS.lumiere
+};
+
+/* ============================================================
+   JS 8. L'AFFICHAGE DE LA BORNE
+   ============================================================ */
+
+// Crée un élément HTML avec un texte simple.
+function creerElement(balise, texte) {
+  const nouveau = document.createElement(balise);
+  nouveau.textContent = texte || '';
+  return nouveau;
+}
+
+// Fabrique une carte par jeu : son icône, son titre et son genre.
+function construireMenu() {
+  Object.entries(JEUX).forEach(function ([nom, jeu]) {
+    const carte = creerElement('button');
+    carte.className = 'carte';
+    carte.dataset.choix = '';
+    carte.style.setProperty('--couleur', jeu.couleur);
+
+    const icone = document.createElement('canvas');
+    icone.width = icone.height = 96;
+    dessinerMotif(icone.getContext('2d'), jeu.icone, COULEURS_ICONES, 48, 48, 8);
+
+    // Le titre est coupé aux espaces : un mot par ligne.
+    const titre = creerElement('span');
+    jeu.titre.split(' ').forEach(function (mot) {
+      const ligne = creerElement('div');
+      pixeliser(ligne, mot);
+      titre.append(ligne);
+    });
+    carte.append(icone, titre, creerElement('small', jeu.genre));
+    carte.addEventListener('click', () => choisirJeu(nom));
+    element('cartes').append(carte);
+  });
+}
+
+// Montre un écran et cache les autres. En pause et à la fin, le jeu reste
+// visible derrière. focus() place le clavier sur le premier bouton.
+let ecranActif = null;
+function afficherEcran(nom) {
+  document.querySelectorAll('[data-ecran]').forEach(function (ecran) {
+    const derriere = ecran.dataset.ecran === 'jeu' && (nom === 'pause' || nom === 'fin');
+    ecran.classList.toggle('actif', ecran.dataset.ecran === nom || derriere);
+  });
+  ecranActif = document.querySelector(`[data-ecran="${nom}"]`);
+  const cible = nom === 'jeu' ? element('toile') : ecranActif.querySelector('[data-choix]');
+  cible.focus({ preventScroll: true });
+}
+
+// Trouve les choix de l'écran et la position de celui qui est sélectionné.
+function lireChoix() {
+  const choix = [...ecranActif.querySelectorAll('[data-choix]')];
+  return { choix, rang: Math.max(0, choix.indexOf(document.activeElement)) };
+}
+
+// Droite et bas passent au suivant, gauche et haut au précédent.
+// Le modulo (%) fait revenir au début après le dernier.
+function deplacerChoix(direction) {
+  const { choix, rang } = lireChoix();
+  const pas = direction === 'droite' || direction === 'bas' ? 1 : -1;
+  choix[(rang + pas + choix.length) % choix.length].focus();
+}
+
+// Écrit une liste de commandes : les touches, puis leur effet.
+function remplirCommandes(liste, commandes) {
+  liste.replaceChildren(); // vide la liste
+  commandes.forEach(function ([touches, effet]) {
+    const colonne = creerElement('dt');
+    touches.forEach((touche) => colonne.append(creerElement('kbd', touche)));
+    liste.append(colonne, creerElement('dd', effet));
+  });
+}
+
+// Met la borne aux couleurs du jeu choisi, ou de l'accueil si jeu est null.
+function habillerBorne(jeu) {
+  pixeliser(element('enseigne'), jeu ? jeu.titre : 'RETRO-ARCADE');
+  document.body.style.setProperty('--accent', jeu ? jeu.couleur : COULEURS.rose);
+  const accueil = [[['←', '→'], 'Choisir un jeu'], [['Entrée'], 'Valider']];
+  const generales = [[['P'], 'Pause'], [['M'], 'Retour au menu']];
+  remplirCommandes(element('liste-commandes'), jeu ? [...jeu.commandes, ...generales] : accueil);
+  if (!jeu) return;
+  pixeliser(element('pret-titre'), jeu.titre);
+  element('pret-accroche').textContent = jeu.accroche;
+  remplirCommandes(element('pret-commandes'), jeu.commandes);
+}
+
+/* Les records sont rangés dans localStorage, un petit carnet conservé par le
+   navigateur même après sa fermeture. try / catch évite une erreur si le
+   navigateur interdit ce carnet : on peut jouer quand même. */
+function lireRecord(nom) {
+  try {
+    return Number(localStorage.getItem('retro-arcade-' + nom)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function enregistrerRecord(nom, valeur) {
+  try {
+    localStorage.setItem('retro-arcade-' + nom, valeur);
+  } catch {
+    // Carnet indisponible : le record ne sera pas gardé, et ce n'est pas grave.
+  }
+}
+
+function afficherRecords() {
+  element('liste-records').replaceChildren();
+  Object.entries(JEUX).forEach(function ([nom, jeu]) {
+    const titre = creerElement('dt', jeu.titre);
+    titre.style.color = jeu.couleur;
+    const valeur = creerElement('dd');
+    pixeliser(valeur, lireRecord(nom));
+    element('liste-records').append(titre, valeur);
+  });
+}
+
+/* ============================================================
+   JS 9. LE CHEF D'ORCHESTRE
+   La variable « etat » dit ce que fait la borne :
+     menu -> pret -> jeu <-> pause
+                     jeu  -> terminee -> fin
+   Un seul état à la fois : impossible d'être en pause ET au menu.
+   ============================================================ */
+const toile = element('toile');
+const pinceau = toile.getContext('2d');
+// La toile contient deux fois plus de pixels que nécessaire : image plus nette.
+pinceau.scale(toile.width / LARGEUR, toile.height / HAUTEUR);
+
+let etat = 'menu';
+let nomJeu = null;       // « snake », « luciole » ou « duel »
+let partie = null;       // la partie en cours
+let score = 0;
+let numeroImage = null;  // demande d'image en attente auprès du navigateur
+let tempsPrecedent = 0;
+let minuterie = null;
+
+/* La boucle : le cœur battant du jeu, comme un dessin animé.
+   requestAnimationFrame signifie « rappelle-moi à la prochaine image ».
+   La fonction se redemande elle-même, ce qui crée la répétition.
+   Multiplier les vitesses par le temps écoulé donne la même vitesse de jeu
+   sur tous les écrans. On limite l'écart à 1/30 s pour éviter les bonds. */
+function boucle(temps) {
+  const ecart = borner((temps - tempsPrecedent) / 1000, 0, 1 / 30);
+  tempsPrecedent = temps;
+  numeroImage = requestAnimationFrame(boucle);
+  partie.mettreAJour(ecart); // 1. on calcule
+  partie.dessiner(pinceau);  // 2. on dessine
+}
+
+// Toute la navigation passe ici. La boucle tourne seulement dans l'état « jeu ».
+function changerEtat(nouvel) {
+  etat = nouvel;
+  cancelAnimationFrame(numeroImage);
+  if (etat === 'jeu') {
+    tempsPrecedent = performance.now();
+    numeroImage = requestAnimationFrame(boucle);
+  }
+  afficherEcran(etat);
+}
+
+function allerAuMenu() {
+  clearTimeout(minuterie); // annule un écran de fin qui allait s'afficher
+  habillerBorne(null);
+  afficherRecords();
+  changerEtat('menu');
+}
+
+function choisirJeu(nom) {
+  nomJeu = nom;
+  jouerSon('menu');
+  habillerBorne(JEUX[nom]);
+  changerEtat('pret');
+}
+
+// Crée une partie toute neuve et lui donne sa boîte « outils ».
+function demarrerPartie() {
+  changerScore(0);
+  pixeliser(element('record'), lireRecord(nomJeu));
+  partie = JEUX[nomJeu].creer({
+    estAppuyee: (nom) => appuyees.has(nom),
+    son: jouerSon,
+    score: changerScore,
+    info: afficherInfo,
+    fin: terminerPartie
+  });
+  jouerSon('depart');
+  changerEtat('jeu');
+}
+
+function changerScore(nouveau) {
+  score = nouveau;
+  pixeliser(element('score'), score);
+}
+
+function afficherInfo(nom, valeur) {
+  element('info-nom').textContent = nom;
+  pixeliser(element('info-valeur'), valeur);
+}
+
+function basculerPause() {
+  if (etat === 'jeu') changerEtat('pause');
+  else if (etat === 'pause') changerEtat('jeu');
+}
+
+// Appelée par un jeu avec outils.fin(). On attend 0,9 seconde avant
+// d'afficher le résultat, pour laisser voir ce qui s'est passé.
+function terminerPartie(victoire, message) {
+  if (etat !== 'jeu') return;
+  etat = 'terminee';
+  cancelAnimationFrame(numeroImage);
+  jouerSon(victoire ? 'victoire' : 'defaite');
+
+  const nouveauRecord = score > lireRecord(nomJeu);
+  if (nouveauRecord) enregistrerRecord(nomJeu, score);
+  pixeliser(element('fin-titre'), victoire ? 'VICTOIRE !' : 'PERDU !');
+  element('fin-message').textContent = message;
+  pixeliser(element('fin-score'), score + ' POINTS');
+  element('fin-record').hidden = !nouveauRecord;
+  afficherRecords();
+  minuterie = setTimeout(() => changerEtat('fin'), 900);
+}
+
+// Équivaut à cliquer sur le choix sélectionné (bouton START, par exemple).
+function valider() {
+  if (etat === 'jeu' || etat === 'terminee') return;
+  const { choix, rang } = lireChoix();
+  choix[rang].click();
+}
+
+function basculerSon() {
+  sonActif = !sonActif; // ! donne le contraire : vrai devient faux
+  const bouton = element('bouton-son');
+  pixeliser(bouton, sonActif ? 'SON OUI' : 'SON NON');
+  bouton.style.setProperty('--teinte', sonActif ? 'var(--bleu)' : '#4a4066');
+}
+
+/* ============================================================
+   JS 10. LES COMMANDES : CLAVIER, JOYSTICK ET BOUTONS
+   Tout est traduit en cinq mots : haut, bas, gauche, droite, action.
+   Le reste du programme n'a pas à savoir d'où vient la commande.
+   ============================================================ */
+
+// KeyW désigne la PLACE d'une touche : elle porte un Z sur un clavier
+// français et un W sur un clavier américain. ZQSD et WASD marchent donc.
+const TOUCHES = {
+  ArrowUp: 'haut', KeyW: 'haut',
+  ArrowDown: 'bas', KeyS: 'bas',
+  ArrowLeft: 'gauche', KeyA: 'gauche',
+  ArrowRight: 'droite', KeyD: 'droite',
+  Space: 'action'
+};
+const appuyees = new Set(); // les commandes maintenues en ce moment
+const manette = element('manette');
+const boutonAction = element('bouton-action');
+
+function appuyer(nom) {
+  appuyees.add(nom);
+  animerPupitre();
+  if (etat === 'jeu') {
+    if (nom === 'action') partie.action();
+    else partie.direction(nom);
+  } else if (nom === 'action') {
+    valider();
+  } else if (etat !== 'terminee') {
+    deplacerChoix(nom);
+  }
+}
+
+function relacher(nom) {
+  appuyees.delete(nom);
+  animerPupitre();
+}
+
+// Incline le joystick et enfonce le bouton, même quand on joue au clavier.
+function animerPupitre() {
+  const nom = [...appuyees].filter((n) => n !== 'action').pop();
+  const pas = DIRECTIONS[nom] || { x: 0, y: 0 };
+  manette.style.setProperty('--dx', pas.x);
+  manette.style.setProperty('--dy', pas.y);
+  boutonAction.classList.toggle('enfonce', appuyees.has('action'));
+}
+
+document.addEventListener('keydown', function (evenement) {
+  if (evenement.ctrlKey || evenement.metaKey || evenement.altKey) return; // raccourcis
+  const nom = TOUCHES[evenement.code];
+  // Une touche maintenue se répète toute seule : on ignore ces répétitions.
+  if (evenement.repeat) {
+    if (nom || evenement.code === 'Enter') evenement.preventDefault();
+    return;
+  }
+  // Hors du jeu, Espace et Entrée activent déjà le bouton sélectionné.
+  if (nom === 'action' && etat !== 'jeu') return;
+  if (nom) {
+    evenement.preventDefault(); // empêche les flèches de faire défiler la page
+    appuyer(nom);
+    return;
+  }
+  const lettre = evenement.key.toLowerCase();
+  if (lettre === 'p' || lettre === 'escape') basculerPause();
+  if (lettre === 'm') allerAuMenu();
+});
+
+document.addEventListener('keyup', function (evenement) {
+  if (TOUCHES[evenement.code]) relacher(TOUCHES[evenement.code]);
+});
+
+// Si on quitte la fenêtre, on relâche tout et on met le jeu en pause.
+window.addEventListener('blur', function () {
+  appuyees.clear();
+  animerPupitre();
+  if (etat === 'jeu') basculerPause();
+});
+
+// Le joystick : on compare la position du doigt (ou de la souris) au centre.
+// Si l'écart horizontal est le plus grand, c'est gauche ou droite.
+let directionManette = null;
+function orienterManette(nouvelle) {
+  if (nouvelle === directionManette) return;
+  if (directionManette) relacher(directionManette);
+  directionManette = nouvelle;
+  if (nouvelle) appuyer(nouvelle);
+}
+function lireManette(evenement) {
+  const cadre = manette.getBoundingClientRect();
+  const dx = evenement.clientX - (cadre.left + cadre.width / 2);
+  const dy = evenement.clientY - (cadre.top + cadre.height / 2);
+  if (Math.hypot(dx, dy) < cadre.width * 0.1) return null; // zone morte
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'droite' : 'gauche';
+  return dy > 0 ? 'bas' : 'haut';
+}
+manette.addEventListener('pointerdown', function (evenement) {
+  evenement.preventDefault();
+  manette.setPointerCapture(evenement.pointerId); // suit le doigt même dehors
+  orienterManette(lireManette(evenement));
+});
+manette.addEventListener('pointermove', function (evenement) {
+  if (manette.hasPointerCapture(evenement.pointerId)) orienterManette(lireManette(evenement));
+});
+
+// Le bouton ACTION peut être maintenu, comme la touche Espace.
+boutonAction.addEventListener('pointerdown', function (evenement) {
+  evenement.preventDefault();
+  boutonAction.setPointerCapture(evenement.pointerId);
+  appuyer('action');
+});
+['pointerup', 'pointercancel'].forEach(function (type) {
+  manette.addEventListener(type, () => orienterManette(null));
+  boutonAction.addEventListener(type, () => relacher('action'));
+});
+
+// Un clic sur le pupitre ne doit pas faire perdre la sélection de l'écran.
+document.querySelector('.poussoirs').addEventListener('mousedown', (e) => e.preventDefault());
+
+// Les autres boutons : data-ordre indique quelle fonction exécuter.
+const ORDRES = {
+  demarrer: demarrerPartie, menu: allerAuMenu, pause: basculerPause,
+  valider: valider, son: basculerSon
+};
+document.querySelectorAll('[data-ordre]').forEach(function (bouton) {
+  bouton.addEventListener('click', ORDRES[bouton.dataset.ordre]);
+});
+
+/* ============================================================
+   JS 11. LE DÉMARRAGE
+   Tout est défini : on dessine les textes et on allume la borne.
+   ============================================================ */
+document.querySelectorAll('[data-pixel]').forEach((e) => pixeliser(e, e.dataset.pixel));
+construireMenu();
+allerAuMenu();
+</script>
+</body>
+</html>
